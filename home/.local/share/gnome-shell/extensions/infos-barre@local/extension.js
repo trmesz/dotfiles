@@ -106,12 +106,10 @@ export default class InfosBarre extends Extension {
         });
     }
 
-    // juste avant le son, le réseau et l'alimentation
+    // tout à gauche : les icônes des applications restent entre ce bloc et le réseau
     _placer() {
-        const reglages = Main.panel.statusArea.quickSettings?.container;
-        const boite = Main.panel._rightBox;
-        if (this._bouton && reglages?.get_parent() === boite)
-            boite.set_child_below_sibling(this._bouton.container, reglages);
+        if (this._bouton)
+            Main.panel._rightBox.set_child_at_index(this._bouton.container, 0);
     }
 
     _mesurer() {

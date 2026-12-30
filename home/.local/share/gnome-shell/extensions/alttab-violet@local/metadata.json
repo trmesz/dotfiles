@@ -1,0 +1,7 @@
+{
+  "uuid": "alttab-violet@local",
+  "name": "Alt-Tab violet",
+  "description": "Teinte les fenêtres de l'Alt-Tab en violet, sauf celle qui est sélectionnée.",
+  "shell-version": ["50"],
+  "version": 1
+}

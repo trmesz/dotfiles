@@ -5253,3 +5253,41 @@ StWidget.focused .app-grid-running-dot {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
 }
 /* <<< texte-lisible */
+/* >>> dock-assorti : même violet et même transparence que la barre du haut */
+#dashtodockContainer.bottom #dash .dash-background,
+#dashtodockContainer.bottom.shrink #dash .dash-background {
+  background-color: rgba(74, 53, 77, 0.4) !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+/* <<< dock-assorti */
+/* >>> alt-tab-assorti : même violet et même police que la barre du haut et le dock */
+.switcher-popup .switcher-list {
+  background-color: rgba(74, 53, 77, 0.82) !important;
+  border: 1px solid rgba(214, 158, 230, 0.35);
+  border-radius: 22px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  padding: 14px;
+}
+.switcher-popup .switcher-list .item-box {
+  border: 2px solid transparent;
+  border-radius: 14px;
+}
+.switcher-popup .switcher-list .item-box:outlined {
+  border-color: rgba(214, 158, 230, 0.45);
+}
+.switcher-popup .switcher-list .item-box:selected {
+  background-color: rgba(186, 104, 200, 0.35) !important;
+  border-color: #d69ee6;
+}
+.switcher-popup .switcher-list StLabel {
+  font-family: "JetBrainsMono Nerd Font";
+  font-size: 20px;
+  font-weight: bold;
+  color: #f0e0f5;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+.switcher-popup .switcher-list .item-box StLabel {
+  font-size: 11px;
+}
+/* <<< alt-tab-assorti */

@@ -9,3 +9,5 @@
 .config/dock-split-pins.json
 .config/monitors.xml
 .config/user-dirs.dirs
+.local/share/org.gnome.Ptyxis/palettes
+.config/fastfetch
