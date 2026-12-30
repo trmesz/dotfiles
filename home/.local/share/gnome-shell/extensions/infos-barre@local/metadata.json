@@ -1,0 +1,7 @@
+{
+  "uuid": "infos-barre@local",
+  "name": "Infos dans la barre",
+  "description": "Affiche les performances, le réseau et le volume en texte dans la barre du haut.",
+  "shell-version": ["50"],
+  "version": 1
+}

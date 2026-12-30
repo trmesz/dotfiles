@@ -5235,3 +5235,21 @@ StWidget.focused .app-grid-running-dot {
   font-size: 13px;
   font-weight: bold;
 }
+
+/* >>> barre-transparente */
+/* !important : le style d'Ubuntu force la barre en #131313 */
+#panelBox #panel {
+  background-color: rgba(74, 53, 77, 0.4) !important;
+  box-shadow: none;
+}
+#panelBox #panel.unlock-screen,
+#panelBox #panel.login-screen,
+#panelBox #panel:overview {
+  background-color: transparent !important;
+}
+/* <<< barre-transparente */
+/* >>> texte-lisible */
+#panelBox #panel StLabel {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+/* <<< texte-lisible */
