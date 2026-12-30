@@ -1,0 +1,11 @@
+.bashrc
+.profile
+.gitconfig
+.themes
+.local/share/gnome-shell/extensions
+.config/gtk-3.0/settings.ini
+.config/gtk-3.0/bookmarks
+.config/gtk-4.0
+.config/dock-split-pins.json
+.config/monitors.xml
+.config/user-dirs.dirs

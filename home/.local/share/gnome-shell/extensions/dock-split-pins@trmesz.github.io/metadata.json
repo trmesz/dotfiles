@@ -1,0 +1,8 @@
+{
+  "uuid": "dock-split-pins@trmesz.github.io",
+  "name": "Dock Split Pins",
+  "description": "Arrange everything on Ubuntu Dock by drag and drop, including the Trash.",
+  "shell-version": ["50"],
+  "version-name": "1.1",
+  "url": "https://github.com/trmesz/dock-split-pins"
+}
