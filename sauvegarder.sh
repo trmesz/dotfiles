@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copie la configuration actuelle dans ce dossier. Lancer ensuite : git add -A && git commit
+# Copie la configuration actuelle dans ce dossier et l'enregistre dans git.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
@@ -21,4 +21,13 @@ dconf dump /org/gnome/Ptyxis/             > dconf/ptyxis.ini
     [ -n "$v" ] && echo "$k=$v"
   done
 } > dconf/shell.ini
-echo "Sauvegarde terminée."
+
+git add -A
+if git diff --cached --quiet; then
+  echo "Rien de nouveau à enregistrer."
+else
+  id=()
+  git config user.email >/dev/null || id=(-c user.name="$USER" -c user.email="$USER@localhost")
+  git "${id[@]}" commit -q -m "Sauvegarde du $(date '+%F %H:%M')"
+  echo "Sauvegarde enregistrée."
+fi

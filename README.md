@@ -1,6 +1,6 @@
 # Mes dotfiles (Ubuntu + GNOME)
 
-- `./sauvegarder.sh` : copie la configuration actuelle ici.
+- `./sauvegarder.sh` : copie la configuration actuelle ici et l'enregistre dans git.
 - `./restaurer.sh` : la remet en place (les anciens fichiers vont dans `~/.dotfiles-anciens`).
 - `fichiers.txt` : la liste des fichiers suivis. Les chemins sont relatifs au dossier personnel.
 
