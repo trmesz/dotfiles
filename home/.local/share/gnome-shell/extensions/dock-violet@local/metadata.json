@@ -1,7 +1,0 @@
-{
-  "uuid": "dock-violet@local",
-  "name": "Dock violet",
-  "description": "Teinte les icônes du dock en violet ; les vraies couleurs reviennent au survol.",
-  "shell-version": ["50"],
-  "version": 1
-}

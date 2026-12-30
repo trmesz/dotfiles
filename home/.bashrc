@@ -115,25 +115,6 @@ if ! shopt -oq posix; then
     . /etc/bash_completion
   fi
 fi
-# --- prompt violet (accordé au thème) ---
-if [ "$TERM" != dumb ] && [ -r /usr/lib/git-core/git-sh-prompt ]; then
-    . /usr/lib/git-core/git-sh-prompt
-    GIT_PS1_SHOWDIRTYSTATE=1
-    _prompt_violet() {
-        local code=$? violet='\[\e[1;95m\]' bleu='\[\e[94m\]' gris='\[\e[90m\]' rouge='\[\e[1;31m\]' fin='\[\e[0m\]'
-        local fleche=$violet erreur=''
-        [ $code -ne 0 ] && { fleche=$rouge; erreur=" $rouge✘ $code$fin"; }
-        local hote=''
-        [ -n "$SSH_CONNECTION" ] && hote="$gris\u@\h$fin "
-        PS1="\[\e]0;\u@\h: \w\a\]\n$hote$violet \w$fin$bleu\$(__git_ps1 '   %s')$fin$erreur\n$fleche❯$fin "
-    }
-    PROMPT_COMMAND="_prompt_violet${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
-fi
-
-# un logo au hasard à chaque terminal : Ubuntu en dégradé ou raton laveur
-if (( RANDOM % 2 )); then
-    fastfetch
-else
-    fastfetch --logo ~/.config/fastfetch/logos/raton.txt --logo-color-1 '38;2;214;158;230' \
-        --logo-color-2 '38;2;122;90;160' --logo-color-3 '38;2;250;179;135'
-fi
+# >>> apparence
+[ -r "/home/tristan/Apparence/terminal/terminal.bash" ] && . "/home/tristan/Apparence/terminal/terminal.bash"
+# <<< apparence
