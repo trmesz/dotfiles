@@ -115,6 +115,6 @@ if ! shopt -oq posix; then
     . /etc/bash_completion
   fi
 fi
-# >>> apparence
-[ -r "/home/tristan/Apparence/terminal/terminal.bash" ] && . "/home/tristan/Apparence/terminal/terminal.bash"
-# <<< apparence
+# >>> violette-theme
+[ -r "/home/tristan/Violette-Theme/terminal/terminal.bash" ] && . "/home/tristan/Violette-Theme/terminal/terminal.bash"
+# <<< violette-theme

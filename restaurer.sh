@@ -21,4 +21,4 @@ if [ "$DEST" != "$HOME" ]; then
 fi
 
 echo "Restauration terminée. Ancienne configuration : $OLD"
-echo "Pour l'apparence : voir ~/Apparence (dépôt trmesz/apparence)."
+echo "Pour l'apparence : voir ~/Violette-Theme (dépôt trmesz/Violette)."

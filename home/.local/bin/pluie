@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Pluie de code à la cmatrix, en trois couleurs du terminal. Ctrl+C ferme."""
+
+import curses
+import random
+import time
+
+# Numéros de la palette : 4 = bleu, 5 = violet, 6 = turquoise.
+COULEURS = (curses.COLOR_MAGENTA, curses.COLOR_BLUE, curses.COLOR_CYAN)
+DELAI = 0.06  # secondes entre deux images (comme cmatrix -u 6)
+SIGNES = [chr(n) for n in range(33, 123)]  # les mêmes que cmatrix
+
+
+class Trainee:
+    """Grandit depuis le haut jusqu'à sa longueur, puis descend d'un cran par image."""
+
+    def __init__(self, hauteur):
+        self.tete = -1
+        self.queue = 0
+        self.longueur = random.randint(3, max(3, hauteur - 1))
+        self.couleur = random.randrange(len(COULEURS)) + 1
+        self.signes = {}
+
+    def avancer(self, encore_la_plus_haute):
+        self.tete += 1
+        self.signes[self.tete] = random.choice(SIGNES)
+        if not encore_la_plus_haute or self.tete - self.queue > self.longueur:
+            self.signes.pop(self.queue, None)
+            self.queue += 1
+
+
+class Colonne:
+    """Plusieurs traînées peuvent se suivre, séparées par des vides."""
+
+    def __init__(self, hauteur):
+        self.attente = random.randint(1, hauteur)
+        self.trainees = []
+
+    def avancer(self, hauteur):
+        # une nouvelle traînée ne part que lorsque le haut est libre
+        if not self.trainees or self.trainees[-1].queue > 1:
+            if self.attente > 0:
+                self.attente -= 1
+            else:
+                self.trainees.append(Trainee(hauteur))
+                self.attente = random.randint(1, hauteur)
+        for t in self.trainees:
+            t.avancer(t is self.trainees[-1])
+        self.trainees = [t for t in self.trainees if t.queue < hauteur]
+
+
+def pluie(ecran):
+    curses.curs_set(0)
+    curses.use_default_colors()  # garde le fond et la transparence du terminal
+    for i, couleur in enumerate(COULEURS, 1):
+        curses.init_pair(i, couleur, -1)
+    blanc = len(COULEURS) + 1
+    curses.init_pair(blanc, curses.COLOR_WHITE, -1)
+    ecran.nodelay(True)
+
+    taille, colonnes = None, []
+    while True:
+        while ecran.getch() != -1:  # les touches sont lues puis ignorées
+            pass
+        if ecran.getmaxyx() != taille:
+            taille = ecran.getmaxyx()
+            colonnes = [Colonne(taille[0]) for _ in range(0, taille[1], 2)]
+        hauteur = taille[0]
+        ecran.erase()
+        for n, colonne in enumerate(colonnes):
+            colonne.avancer(hauteur)
+            for t in colonne.trainees:
+                for y, signe in t.signes.items():
+                    if y >= hauteur:
+                        continue
+                    if y == t.tete:  # la tête est blanche, comme dans cmatrix
+                        style = curses.color_pair(blanc) | curses.A_BOLD
+                    else:
+                        style = curses.color_pair(t.couleur)
+                        if ord(signe) % 2 == 0:  # comme cmatrix -b
+                            style |= curses.A_BOLD
+                    try:
+                        ecran.addstr(y, n * 2, signe, style)
+                    except curses.error:  # coin en bas à droite
+                        pass
+        ecran.refresh()
+        time.sleep(DELAI)
+
+
+try:
+    curses.wrapper(pluie)
+except KeyboardInterrupt:
+    pass

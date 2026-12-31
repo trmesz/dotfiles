@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.mes-espaces" path="/org/gnome/shell/extensions/mes-espaces/">
+    <key type="as" name="ouvrir-espace-1">
+      <default><![CDATA[['<Super><Alt>1']]]></default>
+      <summary>Ouvrir l'espace terminal</summary>
+    </key>
+    <key type="as" name="ouvrir-espace-2">
+      <default><![CDATA[['<Super><Alt>2']]]></default>
+      <summary>Ouvrir l'espace Steam, Discord et Claude</summary>
+    </key>
+    <key type="as" name="ouvrir-espace-3">
+      <default><![CDATA[['<Super><Alt>3']]]></default>
+      <summary>Ouvrir l'espace Zen</summary>
+    </key>
+    <key type="as" name="ouvrir-espace-4">
+      <default><![CDATA[['<Super><Alt>4']]]></default>
+      <summary>Ouvrir le tableau de bord</summary>
+    </key>
+    <key type="as" name="ouvrir-espace-5">
+      <default><![CDATA[['<Super><Alt>5']]]></default>
+      <summary>Ouvrir la vitrine zen</summary>
+    </key>
+    <key type="as" name="ouvrir-espace-6">
+      <default><![CDATA[['<Super><Alt>6']]]></default>
+      <summary>Aller à l'espace jeu</summary>
+    </key>
+    <key type="as" name="ouvrir-espace-7">
+      <default><![CDATA[['<Super><Alt>7']]]></default>
+      <summary>Ouvrir l'espace notes et Telegram</summary>
+    </key>
+  </schema>
+</schemalist>

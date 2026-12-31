@@ -1,0 +1,419 @@
+#!/usr/bin/python3
+"""Lecteur multimédia pour le terminal, à côté de cava.
+
+Pilote tout lecteur compatible MPRIS (Zen, Spotify, VLC…) : ce qui joue dans Zen compris.
+Souris : boutons, barre de progression, molette (±5 s).
+Clavier : espace = lecture/pause, p / n = précédent / suivant, ← → = ±5 s,
+          Tab = lecteur suivant, q = quitter.
+"""
+
+import math
+import os
+import re
+import signal
+import sys
+import termios
+import tty
+import unicodedata
+
+
+from gi.repository import Gio, GLib
+
+PREFIXE = 'org.mpris.MediaPlayer2.'
+CHEMIN = '/org/mpris/MediaPlayer2'
+LECTEUR = 'org.mpris.MediaPlayer2.Player'
+
+# les couleurs de ~/.config/fastfetch/config.jsonc
+ROSE = 95
+BLEU = 34
+PECHE = 93
+DEGRADE = (ROSE, 35, 35, BLEU, BLEU)
+POINTS = (31, 91, 33, 32, 36, 34, 35, 95)
+
+# icônes Nerd Font, comme dans fastfetch
+TITRE, ARTISTE, TEMPS = '\uf001', '\uf007', '\uf017'
+PRECEDENT, LECTURE, PAUSE, SUIVANT = '\uf048', '\uf04b', '\uf04c', '\uf051'
+SAUT = 5_000_000  # microsecondes
+
+
+# --- MPRIS -----------------------------------------------------------------
+
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+
+
+def appeler(nom, chemin, interface, methode, args=None):
+    try:
+        reponse = bus.call_sync(nom, chemin, interface, methode, args, None,
+                                Gio.DBusCallFlags.NONE, 500, None)
+    except GLib.Error:
+        return None  # le lecteur vient de se fermer, ou ne sait pas faire
+    return reponse.unpack()
+
+
+def proprietes(nom, interface):
+    reponse = appeler(nom, CHEMIN, 'org.freedesktop.DBus.Properties', 'GetAll',
+                      GLib.Variant('(s)', (interface,)))
+    return reponse[0] if reponse else {}
+
+
+def lecteurs():
+    reponse = appeler('org.freedesktop.DBus', '/org/freedesktop/DBus',
+                      'org.freedesktop.DBus', 'ListNames')
+    return sorted(n for n in reponse[0] if n.startswith(PREFIXE)) if reponse else []
+
+
+class Etat:
+    def __init__(self):
+        self.noms = []
+        self.nom = None
+        self.choisi = False  # lecteur choisi avec Tab : on ne change plus tout seul
+        self.infos = {}
+        self.identite = ''
+
+    def rafraichir(self):
+        self.noms = lecteurs()
+        if self.nom not in self.noms:
+            self.nom, self.choisi = None, False
+        infos = {n: proprietes(n, LECTEUR) for n in self.noms}
+        if not self.choisi:
+            en_cours = [n for n in self.noms if infos[n].get('PlaybackStatus') == 'Playing']
+            if en_cours and self.nom not in en_cours:
+                self.nom = en_cours[0]
+            elif self.nom is None and self.noms:
+                self.nom = self.noms[0]
+        self.infos = infos.get(self.nom, {})
+        self.identite = proprietes(self.nom, 'org.mpris.MediaPlayer2').get('Identity', '') if self.nom else ''
+
+    def suivant(self):
+        if len(self.noms) > 1:
+            self.nom = self.noms[(self.noms.index(self.nom) + 1) % len(self.noms)]
+            self.choisi = True
+
+    def commander(self, methode, args=None):
+        if self.nom:
+            appeler(self.nom, CHEMIN, LECTEUR, methode, args)
+
+    def meta(self, cle):
+        valeur = self.infos.get('Metadata', {}).get(cle, '')
+        if isinstance(valeur, list):
+            valeur = ', '.join(valeur)
+        return valeur
+
+    @property
+    def duree(self):
+        return int(self.meta('mpris:length') or 0)
+
+    @property
+    def position(self):
+        return max(0, int(self.infos.get('Position', 0)))
+
+    def aller(self, position):
+        piste = self.meta('mpris:trackid')
+        if piste and self.duree and self.infos.get('CanSeek'):
+            position = min(max(0, int(position)), self.duree - 1)
+            self.commander('SetPosition', GLib.Variant('(ox)', (piste, position)))
+
+
+# --- Dessin ----------------------------------------------------------------
+# Une rangée = (texte coloré, largeur visible, zones cliquables relatives à son début)
+
+def largeur_car(c):
+    if unicodedata.combining(c):
+        return 0
+    return 2 if unicodedata.east_asian_width(c) in 'WF' else 1
+
+
+def largeur(texte):
+    return sum(map(largeur_car, texte))
+
+
+def propre(texte):
+    # les titres viennent des pages web : aucun caractère de commande vers le terminal
+    return ''.join(' ' if c.isspace() else c for c in str(texte)
+                   if c.isspace() or not unicodedata.category(c).startswith('C'))
+
+
+def couper(texte, place):
+    if largeur(texte) <= place:
+        return texte
+    sortie = ''
+    for c in texte:
+        if largeur(sortie + c) > place - 1:
+            break
+        sortie += c
+    return sortie + '…'
+
+
+def couleur(code):
+    return f'\x1b[{code}m'
+
+
+def temps(us):
+    s = int(us // 1_000_000)
+    h, m, s = s // 3600, s // 60 % 60, s % 60
+    return f'{h}:{m:02}:{s:02}' if h else f'{m}:{s:02}'
+
+
+def disque(hauteur, angle):
+    """Un vinyle en caractères, dans le style et le dégradé du logo de fastfetch."""
+    large = hauteur * 2 + 3
+    rangees = []
+    for y in range(hauteur):
+        dy = (y - (hauteur - 1) / 2) / (hauteur / 2)
+        ligne = ''
+        for x in range(large):
+            dx = (x - (large - 1) / 2) / (large / 2)
+            r = math.hypot(dx, dy)
+            if r > 1.08:
+                c = ' '
+            elif r > 0.93:
+                c = '.' if dy < 0 else "'"
+            elif r > 0.68:
+                c = 'o'
+            elif r > 0.36:
+                # deux reflets opposés, qui tournent pendant la lecture
+                ecart = (math.atan2(dy, dx) - angle) % math.pi
+                c = ':' if min(ecart, math.pi - ecart) < 0.45 else 'c'
+            elif r > 0.14:
+                c = ';'
+            else:
+                c = ' '
+            ligne += c
+        teinte = DEGRADE[y * len(DEGRADE) // hauteur]
+        rangees.append((couleur(teinte) + ligne + '\x1b[0m', large, []))
+    return rangees
+
+
+class Ecran:
+    def __init__(self, etat):
+        self.etat = etat
+        self.zones = []  # (ligne, première colonne, dernière colonne, action)
+
+    def titre(self, hote, place):
+        hote = couper(hote, max(1, place - 8))
+        return (f'\x1b[1m{couleur(ROSE)}lecteur\x1b[90m@{couleur(BLEU)}{hote}\x1b[0m',
+                8 + largeur(hote), [])
+
+    def section(self, nom, rvb, place):
+        texte = couper(f'── {nom} ', place)
+        texte += '─' * (place - largeur(texte))
+        return couleur(rvb) + texte + '\x1b[0m', place, []
+
+    def ligne(self, icone, cle, valeur, rvb, place):
+        debut = f'{icone}  {cle:<9}'
+        valeur = couper(valeur, max(1, place - largeur(debut)))
+        return (couleur(rvb) + debut + '\x1b[0m' + valeur,
+                largeur(debut) + largeur(valeur), [])
+
+    def barre(self, place):
+        position, duree = self.etat.position, self.etat.duree
+        fait = min(place, round(place * position / duree)) if duree else 0
+        traits = ''.join(couleur(DEGRADE[i * len(DEGRADE) // place]) + '━' for i in range(fait))
+        return (traits + '\x1b[90m' + '─' * (place - fait) + '\x1b[0m', place,
+                [(0, place - 1, ('aller', place))])
+
+    def boutons(self, place):
+        joue = self.etat.infos.get('PlaybackStatus') == 'Playing'
+        liste = [(PRECEDENT, 'Previous', self.etat.infos.get('CanGoPrevious')),
+                 (PAUSE if joue else LECTURE, 'PlayPause', True),
+                 (SUIVANT, 'Next', self.etat.infos.get('CanGoNext'))]
+        texte, zones, x = '', [], 0
+        for icone, action, possible in liste:
+            teinte = couleur(PECHE) if possible else '\x1b[90m'
+            texte += f'\x1b[90m[{teinte}  {icone}  \x1b[90m]\x1b[0m  '
+            zones.append((x, x + 6, action))
+            x += 9
+        return texte, x, zones
+
+    def infos(self, place, lignes):
+        """La fiche, façon fastfetch. Les petites fenêtres perdent le décor d'abord."""
+        e = self.etat
+        source = propre(e.identite or e.nom.removeprefix(PREFIXE).split('.')[0]).lower()
+        source = source.removeprefix('mozilla ')
+        if len(e.noms) > 1:
+            source += f' ({e.noms.index(e.nom) + 1}/{len(e.noms)} ⇥)'
+        titre = propre(e.meta('xesam:title')) or 'Sans titre'
+        artiste = propre(e.meta('xesam:artist')) or '—'
+        joue = e.infos.get('PlaybackStatus') == 'Playing'
+        duree = temps(e.duree) if e.duree else '--:--'
+        if joue and largeur(titre) > place - 12:  # trop long : il défile
+            boucle = titre + '   •   '
+            k = e.position // 500_000 % len(boucle)
+            titre = boucle[k:] + boucle[:k]
+
+        complet, decor = lignes >= 10, lignes >= 8
+        rangees = [self.titre(source, place)] if complet else []
+        if decor:
+            rangees.append(self.section('morceau', ROSE, place))
+        rangees.append(self.ligne(TITRE, 'Titre', titre, ROSE, place))
+        rangees.append(self.ligne(ARTISTE, 'Artiste', artiste, ROSE, place))
+        if decor:
+            rangees.append(self.section('lecture', BLEU, place))
+        rangees.append(self.ligne(TEMPS, 'Temps', f'{temps(e.position)} / {duree}'
+                                  + ('' if joue else '  (pause)'), BLEU, place))
+        rangees.append(self.barre(place))
+        if decor:
+            rangees.append(self.section('commandes', PECHE, place))
+        rangees.append(self.boutons(place))
+        if complet:
+            points = ' '.join(f'\x1b[{c}m●' for c in POINTS) + '\x1b[0m'
+            rangees.append((points, 2 * len(POINTS) - 1, []))
+        return rangees
+
+    def dessiner(self):
+        colonnes, lignes = os.get_terminal_size()
+        self.zones = []
+        e = self.etat
+        angle = e.position / 1_000_000 * 1.3
+        sortie = [' ' * colonnes for _ in range(lignes)]
+
+        def poser(y, x, rangee, avant=None):
+            texte, large, zones = rangee
+            if 0 <= y < lignes:
+                # « avant » : un dessin placé à gauche, sur la même rangée
+                debut = '  ' + avant[0] + ' ' * (x - 2 - avant[1]) if avant else ' ' * x
+                sortie[y] = debut + texte + ' ' * max(0, colonnes - x - large)
+                self.zones += [(y + 1, x + a + 1, x + b + 1, action) for a, b, action in zones]
+
+        if not e.nom:
+            place = min(34, colonnes - 2)
+            rangees = [self.titre('silence', place), self.section('morceau', ROSE, place),
+                       self.ligne(TITRE, 'Titre', 'rien en lecture', ROSE, place)]
+            logo = disque(min(9, lignes - 5), 0.8) if lignes >= 10 else []
+            haut = max(0, (lignes - len(logo) - 4) // 2)
+            for i, rangee in enumerate(logo):
+                poser(haut + i, max(0, (colonnes - rangee[1]) // 2), rangee)
+            for i, rangee in enumerate(rangees):
+                poser(haut + len(logo) + 1 + i if logo else i, max(0, (colonnes - place) // 2), rangee)
+            return self.envoyer(sortie)
+
+        if colonnes >= 62 and colonnes >= lignes * 3:
+            # fenêtre large : logo à gauche, fiche à droite, comme fastfetch
+            taille = min(11, lignes - 2 - (lignes + 1) % 2)
+            logo = disque(taille, angle) if taille >= 5 else []
+            x = logo[0][1] + 6 if logo else 1
+            fiche = self.infos(min(34, colonnes - x - 1), lignes)
+            haut = max(0, (lignes - len(fiche)) // 2)
+            haut_logo = max(0, (lignes - len(logo)) // 2)
+            for y in range(lignes):
+                avant = logo[y - haut_logo] if 0 <= y - haut_logo < len(logo) else None
+                if 0 <= y - haut < len(fiche):
+                    poser(y, x, fiche[y - haut], avant)
+                elif avant:
+                    poser(y, 2, avant)
+        else:
+            place = max(12, min(34, colonnes - 2))
+            fiche = self.infos(place, lignes)
+            libre = lignes - len(fiche) - 3  # 1 : sous le disque ; 2 : marges en haut et en bas
+            logo = disque(min(9, libre - 1 + libre % 2), angle) if libre >= 5 else []
+            haut = max(0, (lignes - len(fiche) - (len(logo) + 1 if logo else 0)) // 2)
+            for i, rangee in enumerate(logo):
+                poser(haut + i, max(0, (colonnes - rangee[1]) // 2), rangee)
+            haut += len(logo) + 1 if logo else 0
+            for i, rangee in enumerate(fiche):
+                poser(haut + i, max(0, (colonnes - place) // 2), rangee)
+        self.envoyer(sortie)
+
+    def envoyer(self, sortie):
+        # « 2026 » : le terminal affiche l'image d'un coup, sans clignoter
+        sys.stdout.write('\x1b[?2026h\x1b[H' + '\r\n'.join(sortie) + '\x1b[?2026l')
+        sys.stdout.flush()
+
+
+# --- Clavier et souris -----------------------------------------------------
+
+SOURIS = re.compile(r'\x1b\[<(\d+);(\d+);(\d+)([Mm])')
+TOUCHES = re.compile(r'\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[[0-9;]*[A-Za-z~]|.', re.S)
+
+
+def main():
+    etat = Etat()
+    ecran = Ecran(etat)
+    boucle = GLib.MainLoop()
+
+    def actualiser(*_):
+        etat.rafraichir()
+        ecran.dessiner()
+        return True
+
+    def agir(action):
+        if action == 'quitter':
+            boucle.quit()
+        elif action == 'changer':
+            etat.suivant()
+        elif action == 'reculer':
+            etat.aller(etat.position - SAUT)
+        elif action == 'avancer':
+            etat.aller(etat.position + SAUT)
+        elif action:
+            etat.commander(action)
+
+    def clic(bouton, x, y):
+        if bouton in (64, 65):
+            return agir('avancer' if bouton == 64 else 'reculer')
+        if bouton != 0:
+            return
+        for ligne, x1, x2, action in ecran.zones:
+            if y == ligne and x1 <= x <= x2:
+                if isinstance(action, tuple):
+                    etat.aller(etat.duree * (x - x1 + 0.5) / action[1])
+                else:
+                    agir(action)
+                return
+
+    clavier = {' ': 'PlayPause', 'k': 'PlayPause', 'n': 'Next', 'p': 'Previous', 'q': 'quitter',
+               '\t': 'changer', '\x1b[C': 'avancer', '\x1b[D': 'reculer'}
+
+    def lire(fd, _condition):
+        recu = os.read(fd, 1024)
+        if not recu:
+            boucle.quit()
+            return False
+        for touche in TOUCHES.findall(recu.decode(errors='ignore')):
+            souris = SOURIS.fullmatch(touche)
+            if souris:
+                if souris[4] == 'M':
+                    clic(int(souris[1]), int(souris[2]), int(souris[3]))
+            else:
+                agir(clavier.get(touche))
+        actualiser()
+        return True
+
+    en_attente = []
+
+    def bientot(*_):
+        # regroupe les signaux qui arrivent en rafale
+        def faire():
+            en_attente.clear()
+            actualiser()
+            return False
+        if not en_attente:
+            en_attente.append(GLib.timeout_add(80, faire))
+
+    for interface, membre, chemin in (
+            ('org.freedesktop.DBus.Properties', 'PropertiesChanged', CHEMIN),
+            (LECTEUR, 'Seeked', CHEMIN),
+            ('org.freedesktop.DBus', 'NameOwnerChanged', '/org/freedesktop/DBus')):
+        bus.signal_subscribe(None, interface, membre, chemin, None, Gio.DBusSignalFlags.NONE, bientot)
+
+    entree = sys.stdin.fileno()
+    avant = termios.tcgetattr(entree)
+    try:
+        tty.setcbreak(entree)
+        # écran secondaire, curseur masqué, pas de retour à la ligne auto, souris
+        sys.stdout.write('\x1b]0;Lecteur\x07\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h')
+        GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, entree, GLib.IOCondition.IN, lire)
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGWINCH, actualiser)
+        for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, s, boucle.quit)
+        GLib.timeout_add(500, actualiser)
+        actualiser()
+        boucle.run()
+    finally:
+        termios.tcsetattr(entree, termios.TCSADRAIN, avant)
+        sys.stdout.write('\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[?1049l')
+        sys.stdout.flush()
+
+
+if __name__ == '__main__':
+    main()

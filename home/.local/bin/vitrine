@@ -1,0 +1,45 @@
+#!/bin/sh
+# La vitrine zen. Les réglages de chaque animation sont sur sa ligne ci-dessous.
+PATH="$PATH:/usr/games"
+
+lancer() {
+    if ! command -v "$1" >/dev/null 2>&1; then
+        echo "$1 n'est pas installé :"
+        echo "  sudo apt install cbonsai cmatrix tty-clock pipes-sh"
+        read -r _
+        exit 1
+    fi
+    exec "$@"
+}
+
+case "$1" in
+    # bonsaï : l'arbre de l'ambiance ; réglages en tête de ~/.local/libexec/bonsai.
+    # Ancien bonsaï : lancer cbonsai --live --infinite -L 32 -k 168,94,218,137
+    bonsai)  lancer "$HOME/.local/libexec/bonsai" ;;
+    # -p : nombre de tuyaux, -t : style (0 à 9), -c : couleurs, -f : vitesse
+    # pipes quitte à la moindre touche : on lui donne une entrée muette (sleep),
+    # et on coupe l'écho pour que les frappes ne salissent pas le dessin. Ctrl+C ferme.
+    # pipes ne remesure la fenêtre qu'à la réception d'un signal, qui n'est pas fiable quand on
+    # l'étire ou la maximise : le dessin restait à l'ancienne taille. On charge donc pipes en
+    # retirant ce signal et son dernier appel (main), et sa boucle de dessin mesure elle-même
+    # la fenêtre toutes les 20 images (0,5 s), avec stty sur /dev/tty (l'entrée est muette).
+    tuyaux)  stty -echo -icanon 2>/dev/null
+             command -v pipes >/dev/null || lancer pipes
+             sleep infinity | lancer bash -c '
+                 . <(sed -e "/^main /d" -e "/trap resize SIGWINCH/d" \
+                         -e "s/while REPLY=; do/while REPLY=; suivre; do/" "$(command -v pipes)")
+                 resize() {
+                     local t
+                     t=$(stty size </dev/tty) && ((${t% *} && ${t#* })) && h=${t% *} w=${t#* }
+                 }
+                 images=0
+                 suivre() { ((++images % 20)) || resize; true; }
+                 main "$@"' \
+                 pipes -p 3 -t 0 -c 5 -c 4 -c 6 -f 40 -r 6000 -R ;;
+    # pluie : couleurs et vitesse en tête de ~/.local/bin/pluie
+    # Ancienne version : lancer cmatrix -b -u 6 -C magenta
+    matrix)  lancer "$HOME/.local/bin/pluie" ;;
+    # -C : couleur (0 à 7, 5 = violet)
+    horloge) lancer tty-clock -c -C 5 ;;
+    *)       echo "usage : vitrine bonsai|tuyaux|matrix|horloge"; exit 2 ;;
+esac

@@ -1,0 +1,8 @@
+{
+  "uuid": "mes-espaces@local",
+  "name": "Mes espaces",
+  "description": "Donne à chaque application sa place : espace de travail et position à l'écran.",
+  "shell-version": ["50"],
+  "settings-schema": "org.gnome.shell.extensions.mes-espaces",
+  "version-name": "1.0"
+}

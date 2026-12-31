@@ -5,3 +5,12 @@
 .config/gtk-3.0/bookmarks
 .config/monitors.xml
 .config/user-dirs.dirs
+.local/share/gnome-shell/extensions/mes-espaces@local/metadata.json
+.local/share/gnome-shell/extensions/mes-espaces@local/extension.js
+.local/share/gnome-shell/extensions/mes-espaces@local/places.js
+.local/share/gnome-shell/extensions/mes-espaces@local/tableau.js
+.local/share/gnome-shell/extensions/mes-espaces@local/schemas/org.gnome.shell.extensions.mes-espaces.gschema.xml
+.local/share/gnome-shell/extensions/mes-espaces@local/schemas/gschemas.compiled
+.local/bin/vitrine
+.local/bin/pluie
+.local/bin/lecteur
