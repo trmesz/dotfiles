@@ -11,6 +11,7 @@ import {MprisSource} from 'resource:///org/gnome/shell/ui/mpris.js';
 import {ESPACE_TABLEAU, METEO} from './places.js';
 
 const LARGEUR = 380;
+const LARGEUR_SOBRE = 230;
 const BORD = 24;
 const MARGE_INTERIEURE = 24;
 const ECART = 16;
@@ -20,8 +21,7 @@ const MS_ENTRE_METEOS = 30 * 60 * 1000;
 const MS_AVANT_REESSAI = 60 * 1000;
 const JOURS_PREVUS = 3;
 
-const FICHIER_COULEURS = GLib.build_filenamev([GLib.get_user_config_dir(), 'violette', 'accord.json']);
-const ACCENT = '#cba6f7';
+const ESTOMPE = 'color: rgba(255, 255, 255, 0.6); font-size: 9pt;';
 
 const CIELS = [
     [0, 'Dégagé', 'clear'],
@@ -52,14 +52,6 @@ let lecteurs = null;
 
 const lire = chemin => new TextDecoder().decode(GLib.file_get_contents(chemin)[1]);
 
-function lireAccent() {
-    try {
-        return JSON.parse(lire(FICHIER_COULEURS)).clair ?? ACCENT;
-    } catch {
-        return ACCENT;
-    }
-}
-
 function trouverSonde(nom) {
     for (let i = 0; i < 32; i++) {
         const dossier = `/sys/class/hwmon/hwmon${i}`;
@@ -83,14 +75,16 @@ function boite(orientation, proprietes, ...enfants) {
     return conteneur;
 }
 
-const creerTuile = (largeur, espacement, ...enfants) => boite(VERTICAL, {
+const creerTuile = (largeur, espacement, marge, ...enfants) => boite(VERTICAL, {
     style_class: 'switcher-list',
-    style: `width: ${largeur}px; padding: ${MARGE_INTERIEURE}px; spacing: ${espacement}px;`,
+    style: `width: ${largeur}px; padding: ${marge}px; spacing: ${espacement}px;`,
 }, ...enfants);
 
-const tuile = (...enfants) => creerTuile(LARGEUR, 14, ...enfants);
+const tuile = (...enfants) => creerTuile(LARGEUR, 14, MARGE_INTERIEURE, ...enfants);
 
-const titre = text => new St.Label({text, style: 'font-weight: bold; font-size: 12pt;'});
+const tuileSobre = (espacement, ...enfants) => creerTuile(LARGEUR_SOBRE, espacement, 16, ...enfants);
+
+const discret = (text, proprietes) => new St.Label({text, style: ESTOMPE, ...proprietes});
 
 export class Tableau {
     constructor() {
@@ -123,28 +117,26 @@ export class Tableau {
     }
 
     _creerHorloge() {
-        const chiffres = () => new St.Label({x_align: CENTER, style: 'font-size: 76pt; font-weight: 800;'});
-        this._heures = chiffres();
-        this._minutes = chiffres();
-        this._date = new St.Label({x_align: CENTER, style: 'font-size: 13pt; font-weight: bold;'});
-        return tuile(boite(VERTICAL, {x_align: CENTER}, this._heures, this._minutes), this._date);
+        this._heure = new St.Label({x_align: CENTER, style: 'font-size: 30pt; font-weight: 600;'});
+        this._date = discret('', {x_align: CENTER});
+        return tuileSobre(2, this._heure, this._date);
     }
 
     _creerMeteo() {
-        this._icone = new St.Icon({icon_size: 64, icon_name: 'weather-overcast-symbolic'});
-        this._degres = new St.Label({y_align: CENTER, style: 'font-size: 32pt; font-weight: 800;'});
-        this._ciel = titre('Météo en attente');
-        this._details = new St.Label();
+        this._icone = new St.Icon({icon_size: 28, icon_name: 'weather-overcast-symbolic'});
+        this._degres = new St.Label({y_align: CENTER, style: 'font-size: 17pt; font-weight: 600;'});
+        this._ciel = new St.Label({text: 'Météo en attente', style: 'font-size: 10pt;'});
+        this._details = discret('');
         this._previsions = boite(HORIZONTAL, {x_expand: true});
-        return tuile(
-            boite(HORIZONTAL, {style: 'spacing: 16px;'}, this._icone, this._degres,
-                boite(VERTICAL, {y_align: CENTER, x_expand: true}, this._ciel, new St.Label({text: METEO.ville}))),
+        return tuileSobre(10,
+            boite(HORIZONTAL, {style: 'spacing: 10px;'}, this._icone, this._degres,
+                boite(VERTICAL, {y_align: CENTER, x_expand: true}, this._ciel, discret(METEO.ville))),
             this._details, this._previsions);
     }
 
     _creerTemperatures() {
         const degres = () => new St.Label({text: '–', style: 'font-size: 20pt; font-weight: 800;'});
-        const petite = (valeur, nom) => creerTuile(LARGEUR_PETITE, 0, valeur,
+        const petite = (valeur, nom) => creerTuile(LARGEUR_PETITE, 0, MARGE_INTERIEURE, valeur,
             new St.Label({text: nom, style: 'color: rgba(255, 255, 255, 0.7);'}));
         this._processeur = degres();
         this._carteGraphique = degres();
@@ -232,9 +224,7 @@ export class Tableau {
 
     _actualiserHorloge() {
         const maintenant = GLib.DateTime.new_now_local();
-        this._heures.text = maintenant.format('%H');
-        this._minutes.text = maintenant.format('%M');
-        this._minutes.style = `font-size: 76pt; font-weight: 800; color: ${lireAccent()};`;
+        this._heure.text = maintenant.format('%H:%M');
         this._date.text = maintenant.format('%A %-d %B');
     }
 
@@ -271,17 +261,17 @@ export class Tableau {
         this._icone.icon_name = icone;
         this._degres.text = `${Math.round(actuel.temperature_2m)}°`;
         this._ciel.text = nom;
-        this._details.text = `Ressenti ${Math.round(actuel.apparent_temperature)}°   ` +
-            `Vent ${Math.round(actuel.wind_speed_10m)} km/h   Hum. ${actuel.relative_humidity_2m} %`;
+        this._details.text = `${Math.round(actuel.apparent_temperature)}° ressenti · ` +
+            `${Math.round(actuel.wind_speed_10m)} km/h · ${actuel.relative_humidity_2m} %`;
 
         this._previsions.destroy_all_children();
         for (let i = 1; i <= JOURS_PREVUS; i++) {
             const jour = GLib.DateTime.new_from_iso8601(`${jours.time[i]}T12:00:00Z`, null).format('%a');
             const [haut, bas] = [jours.temperature_2m_max[i], jours.temperature_2m_min[i]].map(Math.round);
-            this._previsions.add_child(boite(VERTICAL, {x_expand: true, style: 'spacing: 6px;'},
-                new St.Label({text: jour, x_align: CENTER}),
-                new St.Icon({icon_name: decrireCiel(jours.weather_code[i]).icone, icon_size: 28, x_align: CENTER}),
-                new St.Label({text: `${haut}° / ${bas}°`, x_align: CENTER, style: 'font-weight: bold;'})));
+            this._previsions.add_child(boite(VERTICAL, {x_expand: true, style: 'spacing: 4px;'},
+                discret(jour, {x_align: CENTER}),
+                new St.Icon({icon_name: decrireCiel(jours.weather_code[i]).icone, icon_size: 16, x_align: CENTER}),
+                new St.Label({text: `${haut}° ${bas}°`, x_align: CENTER, style: 'font-size: 9pt;'})));
         }
     }
 }

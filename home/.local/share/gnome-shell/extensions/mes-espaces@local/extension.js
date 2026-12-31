@@ -5,10 +5,11 @@ import Shell from 'gi://Shell';
 import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {APPLICATIONS, ESPACE_A_LA_DEMANDE, ESPACE_JEU, HORS_DU_DOCK, JEUX, MARGE, OUVRIR_A_LA_CONNEXION, TERMINAUX, NAVIGATEUR} from './places.js';
+import {APPLICATIONS, ESPACE_JEU, HORS_DU_DOCK, JEUX, MARGE, OUVRIR_A_LA_CONNEXION, TERMINAUX, NAVIGATEUR} from './places.js';
 import {Tableau} from './tableau.js';
+import {Tuiles} from './tuiles.js';
 
-const RACCOURCIS = ['ouvrir-espace-1', 'ouvrir-espace-2', 'ouvrir-espace-3', 'ouvrir-espace-4', 'ouvrir-espace-5', 'ouvrir-espace-6', 'ouvrir-espace-7'];
+const RACCOURCIS = ['ouvrir-espace-1', 'ouvrir-espace-2', 'ouvrir-espace-3', 'ouvrir-espace-4', 'ouvrir-espace-5', 'ouvrir-espace-6'];
 const ATTENTE_MAX = 20; // secondes avant d'abandonner une ouverture
 const DELAI_RESTAURATION = 6; // secondes laissées au navigateur pour rouvrir ses anciennes fenêtres
 const SILENCE_A_LA_CONNEXION = 120; // secondes sans « … est prêt » après l'ouverture de session
@@ -20,8 +21,7 @@ let aOuvrir = OUVRIR_A_LA_CONNEXION;
 // Fin de ce silence, fixée à la première activation. Survit elle aussi au verrou.
 let finSilence = null;
 
-// L'espace créé à la demande, ou null. Survit lui aussi au verrou.
-let espaceNotes = null;
+const PLACES = new Map([...APPLICATIONS, NAVIGATEUR, ...TERMINAUX].map(place => [place.nom, place]));
 
 export default class MesEspaces extends Extension {
     enable() {
@@ -32,13 +32,20 @@ export default class MesEspaces extends Extension {
         this._actif = true;
         this._occupe = false;
         this._cachees = new Set(); // fenêtres retirées du dock
+        this._nouvelles = new Map();
         if (finSilence === null)
             this._retablirNombreEspaces();
         this._taireLesFenetresPretes();
 
         // au retour de l'écran verrouillé, les fenêtres existent déjà
         this._fenetres().forEach(win => this._cacher(win));
-        this._surveillerEspaceNotes();
+
+        this._tuiles = new Tuiles({
+            accueillir: win => this._accueillir(win),
+            placeDe: win => PLACES.get(win._mesEspaces),
+            rectangleDe: place => this._rectangle(place),
+        });
+        this._tuiles.brancher().catch(logError);
 
         this._connecter(global.display, 'window-created', (_d, win) => this._surveiller(win));
 
@@ -65,7 +72,7 @@ export default class MesEspaces extends Extension {
         this._tableau?.destroy();
         this._tableau = null;
         this._injections.clear();
-        this._oublierEspaceNotes?.();
+        this._tuiles.debrancher();
         this._nettoyages.forEach(nettoyer => nettoyer());
         this._cachees.forEach(win => win.show_in_window_list());
         this._cachees.clear();
@@ -92,13 +99,11 @@ export default class MesEspaces extends Extension {
 
     _retablirNombreEspaces() {
         new Gio.Settings({schema_id: 'org.gnome.desktop.wm.preferences'})
-            .set_int('num-workspaces', ESPACE_A_LA_DEMANDE - 1);
+            .set_int('num-workspaces', ESPACE_JEU);
     }
 
     async ouvrirEspace(numero) {
-        if (numero === ESPACE_A_LA_DEMANDE)
-            this._creerEspaceNotes();
-        const espace = global.workspace_manager.get_workspace_by_index(this._index(numero));
+        const espace = global.workspace_manager.get_workspace_by_index(numero - 1);
         if (!espace)
             return;
         espace.activate(global.get_current_time());
@@ -194,7 +199,7 @@ export default class MesEspaces extends Extension {
             if (win._mesEspaces || win.get_window_type() !== Meta.WindowType.NORMAL || win.get_transient_for() ||
                 tracker.get_window_app(win)?.get_id() !== place.app)
                 continue;
-            win.change_workspace_by_index(this._index(place.espace), false);
+            win.change_workspace_by_index(place.espace - 1, false);
             win.minimize();
         }
     }
@@ -209,6 +214,7 @@ export default class MesEspaces extends Extension {
             ids.forEach(id => win.disconnect(id));
             ids.length = 0;
             this._nettoyages.delete(arreter);
+            this._nouvelles.delete(win);
         };
         this._nettoyages.add(arreter);
         const essayer = () => {
@@ -220,12 +226,19 @@ export default class MesEspaces extends Extension {
             if (placee || cachee)
                 arreter();
         };
+        this._nouvelles.set(win, essayer);
         // le titre et l'application ne sont pas toujours connus à la création
         ids.push(win.connect('shown', () => this._plusTard(100, essayer)));
         ids.push(win.connect('notify::title', () => this._plusTard(100, essayer)));
         ids.push(win.connect('unmanaged', arreter));
         this._plusTard(300, essayer);
         this._plusTard(ATTENTE_MAX * 1000, () => fini || arreter());
+    }
+
+    _accueillir(win) {
+        const essayer = this._nouvelles.get(win);
+        essayer?.();
+        return Boolean(essayer);
     }
 
     // Retire du dock une fenêtre d'une application de HORS_DU_DOCK.
@@ -311,7 +324,7 @@ export default class MesEspaces extends Extension {
         win._mesEspaces = 'jeu';
         if (win.is_on_all_workspaces())
             return;
-        win.change_workspace_by_index(this._index(ESPACE_JEU), false);
+        win.change_workspace_by_index(ESPACE_JEU - 1, false);
         win.activate(global.get_current_time());
     }
 
@@ -338,11 +351,6 @@ export default class MesEspaces extends Extension {
         // « Toujours sur l'espace visible » est un choix de l'utilisateur : on n'y touche pas
         if (win.is_on_all_workspaces())
             return;
-        const nouveau = place.creeLEspace && this._creerEspaceNotes();
-        // l'espace des notes n'a pas pu être créé : la fenêtre reste où elle est
-        if (this._index(place.espace) < 0)
-            return;
-
         let disparue = false;
         const id = win.connect('unmanaged', () => (disparue = true));
         const oublier = () => {
@@ -358,32 +366,19 @@ export default class MesEspaces extends Extension {
             if (win.is_maximized() && !place.maximiser)
                 win.unmaximize();
             const ecran = global.display.get_primary_monitor();
-            // recalculé à chaque fois : l'espace des notes peut avoir disparu
-            const index = this._index(place.espace);
-            const espace = global.workspace_manager.get_workspace_by_index(index);
-            if (!espace)
-                return;
-            win.change_workspace_by_index(index, false);
+            win.change_workspace_by_index(place.espace - 1, false);
+            if (win.get_monitor() !== ecran)
+                win.move_to_monitor(ecran);
             if (place.maximiser) {
-                if (win.get_monitor() !== ecran)
-                    win.move_to_monitor(ecran);
                 win.maximize();
                 return;
             }
-            const aire = espace.get_work_area_for_monitor(ecran);
-            const [x, y, l, h] = place.zone;
-            const demi = MARGE / 2;
-            let gauche = Math.round(aire.x + demi + x * (aire.width - MARGE) + demi);
-            const haut = Math.round(aire.y + demi + y * (aire.height - MARGE) + demi);
-            let largeur = Math.round(l * (aire.width - MARGE) - MARGE);
-            const hauteur = Math.round(h * (aire.height - MARGE) - MARGE);
-            if (place.carre) {
-                gauche += largeur - hauteur;
-                largeur = hauteur;
-            } else if (place.resteDuCarre) {
-                largeur -= hauteur + MARGE;
+            if (this._tuiles.gere(win)) {
+                this._tuiles.disposer(place.espace);
+                return;
             }
-            win.move_resize_frame(true, gauche, haut, largeur, hauteur);
+            const {x, y, width, height} = this._rectangle(place);
+            win.move_resize_frame(true, x, y, width, height);
         };
         appliquer();
         // certaines applications reprennent leur ancienne taille juste après s'être ouvertes
@@ -392,63 +387,25 @@ export default class MesEspaces extends Extension {
             appliquer();
             oublier();
         });
-        if (nouveau) {
-            // l'autre application, si elle est déjà ouverte, rejoint sa place
-            for (const autre of APPLICATIONS.filter(p => p.espace === place.espace && p !== place)) {
-                const ouverte = this._fenetre(autre.nom);
-                if (ouverte)
-                    this._placer(ouverte, autre);
-            }
-            this._espaceNotes()?.activate_with_focus(win, global.get_current_time());
-        }
     }
 
-    // Position réelle (à partir de 0) d'un espace de places.js ; -1 s'il n'existe pas.
-    _index(numero) {
-        const existe = this._espaceNotes();
-        if (numero === ESPACE_A_LA_DEMANDE)
-            return existe ? existe.index() : -1;
-        return numero - 1 - (numero > ESPACE_A_LA_DEMANDE && !existe ? 1 : 0);
-    }
-
-    _espaceNotes() {
-        const gestion = global.workspace_manager;
-        for (let i = 0; i < gestion.n_workspaces; i++) {
-            if (gestion.get_workspace_by_index(i) === espaceNotes)
-                return espaceNotes;
-        }
-        return null;
-    }
-
-    // Renvoie true si l'espace vient d'être créé.
-    _creerEspaceNotes() {
-        if (this._espaceNotes())
-            return false;
-        const gestion = global.workspace_manager;
-        espaceNotes = gestion.append_new_workspace(false, global.get_current_time());
-        gestion.reorder_workspace(espaceNotes, ESPACE_A_LA_DEMANDE - 1);
-        this._surveillerEspaceNotes();
-        return true;
-    }
-
-    // Supprime l'espace des notes une fois sa dernière fenêtre partie.
-    _surveillerEspaceNotes() {
-        const espace = this._espaceNotes();
-        if (!espace)
-            return;
-        this._oublierEspaceNotes?.();
-        const id = espace.connect('window-removed', () => this._plusTard(1000, () => {
-            if (this._espaceNotes() !== espace || espace.list_windows().some(w =>
-                w.get_window_type() === Meta.WindowType.NORMAL && !w.is_on_all_workspaces()))
-                return;
-            this._oublierEspaceNotes?.();
-            espaceNotes = null;
-            global.workspace_manager.remove_workspace(espace, global.get_current_time());
-        }));
-        this._oublierEspaceNotes = () => {
-            espace.disconnect(id);
-            this._oublierEspaceNotes = null;
+    _rectangle({espace, zone: [x, y, l, h], carre, resteDuCarre}) {
+        const aire = global.workspace_manager.get_workspace_by_index(espace - 1)
+            .get_work_area_for_monitor(global.display.get_primary_monitor());
+        const demi = MARGE / 2;
+        const rectangle = {
+            x: Math.round(aire.x + demi + x * (aire.width - MARGE) + demi),
+            y: Math.round(aire.y + demi + y * (aire.height - MARGE) + demi),
+            width: Math.round(l * (aire.width - MARGE) - MARGE),
+            height: Math.round(h * (aire.height - MARGE) - MARGE),
         };
+        if (carre) {
+            rectangle.x += rectangle.width - rectangle.height;
+            rectangle.width = rectangle.height;
+        } else if (resteDuCarre) {
+            rectangle.width -= rectangle.height + MARGE;
+        }
+        return rectangle;
     }
 
     _connecter(objet, signal, fonction) {

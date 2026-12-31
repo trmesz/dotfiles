@@ -9,6 +9,7 @@
 .local/share/gnome-shell/extensions/mes-espaces@local/extension.js
 .local/share/gnome-shell/extensions/mes-espaces@local/places.js
 .local/share/gnome-shell/extensions/mes-espaces@local/tableau.js
+.local/share/gnome-shell/extensions/mes-espaces@local/tuiles.js
 .local/share/gnome-shell/extensions/mes-espaces@local/schemas/org.gnome.shell.extensions.mes-espaces.gschema.xml
 .local/share/gnome-shell/extensions/mes-espaces@local/schemas/gschemas.compiled
 .local/bin/vitrine

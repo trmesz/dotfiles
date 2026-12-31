@@ -1,8 +1,7 @@
 // La place de chaque fenêtre. C'est le seul fichier à modifier pour changer la disposition
 // (puis se déconnecter et se reconnecter).
 //
-// espace : 1 = le premier à gauche. L'espace ESPACE_A_LA_DEMANDE n'existe que lorsqu'il sert :
-//          il reste le dernier, pour que les autres gardent toujours leur numéro.
+// espace : 1 = le premier à gauche.
 // zone   : [x, y, largeur, hauteur], en fractions de l'écran (0.5 = la moitié).
 
 import GLib from 'gi://GLib';
@@ -12,9 +11,6 @@ export const MARGE = 8; // pixels entre les fenêtres
 export const ESPACE_TABLEAU = 4;
 
 export const METEO = {ville: 'Metz', latitude: 49.12, longitude: 6.18};
-
-// L'espace des notes : créé quand Obsidian ou Telegram s'ouvre (ou par Super+Alt+7), supprimé quand il se vide.
-export const ESPACE_A_LA_DEMANDE = 7;
 
 export const ESPACE_JEU = 6;
 
@@ -40,8 +36,6 @@ export const APPLICATIONS = [
     {nom: 'opencode', app: 'opencode_desktop.desktop', espace: 2, zone: ASSISTANT, aLaDemande: true},
     // OpenCode dans un terminal : reconnu à son titre, « OpenCode » ou « OC | … »
     {nom: 'opencode-terminal', app: 'org.gnome.Ptyxis.desktop', titre: /^(OpenCode$|OC \| )/, espace: 2, zone: ASSISTANT, aLaDemande: true},
-    {nom: 'obsidian', app: 'obsidian_obsidian.desktop', espace: ESPACE_A_LA_DEMANDE, zone: [0, 0, 0.65, 1], creeLEspace: true},
-    {nom: 'telegram', app: 'telegram-desktop_telegram-desktop.desktop', espace: ESPACE_A_LA_DEMANDE, zone: [0.65, 0, 0.35, 1], creeLEspace: true},
 ];
 
 // Applications sans icône dans le dock : leur icône près de l'horloge suffit.
